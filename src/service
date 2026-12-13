@@ -1,0 +1,13 @@
+[Unit]
+Description=HD 2500 Control start-up settings
+After=systemd-modules-load.service systemd-udev-trigger.service
+Before=display-manager.service
+ConditionPathExists=/etc/hd2500-control/config.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/hd2500-control/helper boot
+TimeoutStartSec=20
+
+[Install]
+WantedBy=graphical.target

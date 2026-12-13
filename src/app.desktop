@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Intel HD 2500 Graphics
+GenericName=Graphics Driver Settings
+Comment=Set resolutions, 3D options, GPU speed and security fixes
+Keywords=intel;graphics;driver;display;resolution;vga;monitor;3d;opengl;cve;mitigations;
+Exec=hd2500-control
+Icon=video-display
+Terminal=false
+StartupNotify=true
+Categories=XFCE;GTK;Settings;DesktopSettings;HardwareSettings;X-XFCE-SettingsDialog;X-XFCE-HardwareSettings;
+X-XfcePluggable=true

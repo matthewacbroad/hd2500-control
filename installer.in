@@ -1,0 +1,270 @@
+#!/bin/sh
+# HD 2500 Control installer, version @VERSION@
+#
+# For Lenovo ThinkCentre M92p, Intel Core i5-3470, Intel HD Graphics 2500
+# (8086:0152), EndeavourOS or Arch Linux, Xfce 4.20, X11 and SDDM.
+#
+# Everything is inside this file. Drivers come from the official Arch packages.
+#
+#   sh hd2500-installer.sh               install or update
+#   sh hd2500-installer.sh --uninstall   undo everything except packages
+#   sh hd2500-installer.sh --help        all options
+
+set -eu
+umask 022
+
+ROOT=""
+YES=0
+FORCE=0
+PACKAGES=1
+ACTION=install
+LIB=/usr/lib/hd2500-control
+
+# Needed for the app to work at all.
+REQUIRED="mesa xorg-server xorg-xrandr python python-gobject gtk3 polkit"
+# Drivers and tools. A missing one is skipped with a warning.
+OPTIONAL="vulkan-intel libva-intel-driver libvdpau-va-gl xf86-video-intel intel-ucode
+mesa-utils vulkan-tools libva-utils intel-gpu-tools polkit-gnome"
+LIB32="lib32-mesa lib32-vulkan-intel lib32-libva-intel-driver"
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+ask() {
+    [ "$YES" = 1 ] && return 0
+    printf '%s [y/N] ' "$1"
+    read -r answer </dev/tty || return 1
+    case $answer in [Yy]*) return 0 ;; *) return 1 ;; esac
+}
+
+usage() {
+    cat <<'HD2500_USAGE'
+Usage: sh hd2500-installer.sh [options]
+
+  --uninstall     remove the app and undo its system changes
+  --no-packages   do not install or check packages
+  --force         install even when the Intel HD 2500 is not found
+  -y, --yes       answer yes to every question
+  -h, --help      show this help
+HD2500_USAGE
+}
+
+# put PATH MODE: write standard input to PATH in one step
+put() {
+    mkdir -p "$ROOT$(dirname "$1")"
+    cat >"$ROOT$1.hd2500-new"
+    chmod "$2" "$ROOT$1.hd2500-new"
+    mv -f "$ROOT$1.hd2500-new" "$ROOT$1"
+}
+
+helper() {
+    if [ -n "$ROOT" ]; then
+        python3 -I "$ROOT$LIB/helper" --root "$ROOT" "$@"
+    else
+        "$LIB/helper" "$@"
+    fi
+}
+
+# ---------------------------------------------------------------------- checks
+
+gpu_found() {
+    for d in /sys/bus/pci/devices/*; do
+        [ "$(cat "$d/vendor" 2>/dev/null)" = 0x8086 ] || continue
+        [ "$(cat "$d/device" 2>/dev/null)" = 0x0152 ] && return 0
+    done
+    return 1
+}
+
+check_system() {
+    step "Checking this computer"
+    command -v pacman >/dev/null 2>&1 || die "pacman was not found. This installer is for EndeavourOS and Arch Linux."
+    if gpu_found; then
+        say "Intel HD Graphics 2500 (8086:0152) found."
+    elif [ "$FORCE" = 1 ]; then
+        warn "Intel HD Graphics 2500 was not found. Continuing because of --force."
+    else
+        die "Intel HD Graphics 2500 (8086:0152) was not found, so nothing was changed. Use --force to install anyway."
+    fi
+    for word in $(cat /proc/cmdline); do
+        case $word in
+            nomodeset | i915.modeset=0)
+                warn "The kernel option '$word' turns the Intel driver off. Remove it from your boot options, or no resolution setting can work." ;;
+        esac
+    done
+    dm=$(readlink /etc/systemd/system/display-manager.service 2>/dev/null || true)
+    case $dm in
+        *sddm*) ;;
+        *) warn "SDDM is not the active login screen. The saved resolution is then applied after login only." ;;
+    esac
+    for f in /etc/X11/xorg.conf /etc/X11/xorg.conf.d/*.conf; do
+        [ -f "$f" ] || continue
+        case $f in *hd2500-control*) continue ;; esac
+        if grep -Eqi '^[[:space:]]*Driver[[:space:]]+"(intel|modesetting|fbdev|vesa)"' "$f"; then
+            warn "$f also chooses a graphics driver and can override this app."
+        fi
+    done
+}
+
+check_sddm() {
+    for f in "$ROOT"/etc/sddm.conf "$ROOT"/etc/sddm.conf.d/*.conf; do
+        [ -f "$f" ] || continue
+        case $f in *hd2500-control*) continue ;; esac
+        if grep -Eq '^[[:space:]]*DisplayServer[[:space:]]*=[[:space:]]*wayland' "$f"; then
+            warn "$f runs the login screen on Wayland. Saved resolutions work there only with X11."
+        fi
+    done
+    if [ -f "$ROOT/etc/sddm.conf" ] && grep -Eq '^[[:space:]]*DisplayCommand[[:space:]]*=' "$ROOT/etc/sddm.conf"; then
+        warn "/etc/sddm.conf sets its own DisplayCommand. Remove that line to use the saved resolution at the login screen."
+    fi
+}
+
+# -------------------------------------------------------------------- packages
+
+install_packages() {
+    step "Installing drivers and tools"
+    wanted=$REQUIRED
+    for p in $REQUIRED; do
+        pacman -Si "$p" >/dev/null 2>&1 || pacman -Qi "$p" >/dev/null 2>&1 ||
+            die "The package $p is not available. Run 'sudo pacman -Syu', then try again."
+    done
+    extra=$OPTIONAL
+    if pacman-conf --repo-list 2>/dev/null | grep -qx multilib; then
+        extra="$extra $LIB32"
+    fi
+    for p in $extra; do
+        if pacman -Si "$p" >/dev/null 2>&1; then
+            wanted="$wanted $p"
+        else
+            warn "The package $p is not available and was skipped."
+        fi
+    done
+    flags=""
+    [ "$YES" = 1 ] && flags=--noconfirm
+    # shellcheck disable=SC2086
+    if ! pacman -S --needed $flags $wanted; then
+        say ""
+        say "The packages could not be installed. Usually the system needs an update first."
+        ask "Update the whole system now (pacman -Syu) and install them?" ||
+            die "Stopped. Nothing else was changed."
+        # shellcheck disable=SC2086
+        pacman -Syu --needed $flags $wanted || die "pacman failed. Nothing else was changed."
+    fi
+}
+
+# ----------------------------------------------------------------------- files
+
+write_files() {
+    step "Installing the app"
+@FILES@
+}
+
+previous_sddm_command() {
+    # Keep another DisplayCommand working: ours calls it first.
+    prev=/usr/share/sddm/scripts/Xsetup
+    for f in "$ROOT"/usr/lib/sddm/sddm.conf.d/*.conf "$ROOT"/etc/sddm.conf.d/*.conf; do
+        [ -f "$f" ] || continue
+        case $f in *hd2500-control*) continue ;; esac
+        found=$(sed -n 's/^[[:space:]]*DisplayCommand[[:space:]]*=[[:space:]]*//p' "$f" | tail -n 1)
+        [ -n "$found" ] && prev=$found
+    done
+    printf '%s\n' "$prev" | put /etc/hd2500-control/sddm-previous 644
+}
+
+do_install() {
+    if [ -z "$ROOT" ]; then
+        check_system
+        say ""
+        say "This installs the Intel drivers, the HD 2500 Control app and its start-up parts."
+        say "Security fixes stay on unless you turn them off in the app."
+        ask "Continue?" || die "Stopped. Nothing was changed."
+        if [ "$PACKAGES" = 1 ]; then install_packages; fi
+    fi
+    command -v python3 >/dev/null 2>&1 || die "python3 is missing. Run again without --no-packages."
+
+    write_files
+    previous_sddm_command
+    check_sddm
+    if [ -f "$0" ] && [ ! "$0" -ef "$ROOT$LIB/installer.sh" ]; then
+        put $LIB/installer.sh 755 <"$0"
+    fi
+
+    step "Applying settings"
+    cfg=$ROOT/etc/hd2500-control/config.json
+    if [ -s "$cfg" ]; then
+        say "Keeping your saved settings."
+        helper apply <"$cfg" || warn "Some settings were not applied. See the messages above."
+    else
+        helper reset || warn "Some settings were not applied. See the messages above."
+    fi
+
+    if [ -z "$ROOT" ]; then
+        systemctl daemon-reload
+        systemctl enable hd2500-control.service
+        command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q || true
+    fi
+
+    step "Done"
+    say "1. Restart the computer."
+    say "2. Open Settings Manager > Intel HD 2500 Graphics, or run: hd2500-control"
+    say "3. Choose your resolution and click Apply and save."
+    say ""
+    say "To uninstall: sudo sh $LIB/installer.sh --uninstall"
+}
+
+do_uninstall() {
+    [ -f "$ROOT$LIB/helper" ] || die "HD 2500 Control is not installed."
+    ask "Remove HD 2500 Control and undo its system changes?" || die "Stopped. Nothing was changed."
+    step "Undoing settings"
+    helper remove || die "The boot options could not be restored, so the app was kept. See the messages above."
+    [ -z "$ROOT" ] && { systemctl disable hd2500-control.service || true; }
+    step "Removing the app"
+    for f in @REMOVE@; do
+        rm -f "$ROOT$f"
+    done
+    rm -f "$ROOT/etc/hd2500-control/sddm-previous"
+    rmdir "$ROOT/etc/hd2500-control" 2>/dev/null || true
+    rm -rf "$ROOT${LIB:?}"
+    [ -z "$ROOT" ] && systemctl daemon-reload
+    step "Done"
+    say "Restart the computer to finish. The driver packages were kept."
+    if [ -d "$ROOT/var/lib/hd2500-control/backup" ]; then
+        say "Copies of your original boot files are in /var/lib/hd2500-control/backup."
+    fi
+}
+
+main() {
+    args=""
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --uninstall) ACTION=uninstall ;;
+            --no-packages) PACKAGES=0 ;;
+            --force) FORCE=1 ;;
+            -y | --yes) YES=1 ;;
+            --root)     # for tests: install into a folder, run no system tools
+                [ $# -gt 1 ] || die "--root needs a folder."
+                ROOT=$(cd "$2" && pwd) && YES=1
+                [ "$ROOT" != / ] || die "--root needs a folder other than /."
+                shift ;;
+            -h | --help) usage; exit 0 ;;
+            *) usage >&2; die "Unknown option: $1" ;;
+        esac
+        [ "$1" = -y ] || [ "$1" = --yes ] || [ "${1#--}" != "$1" ] && args="$args $1"
+        shift
+    done
+    if [ -z "$ROOT" ] && [ "$(id -u)" != 0 ]; then
+        [ -f "$0" ] || die "Save this file first, then run: sh hd2500-installer.sh"
+        command -v sudo >/dev/null 2>&1 || die "Run this as root."
+        say "Administrator rights are needed."
+        # shellcheck disable=SC2086
+        exec sudo sh "$0" $args
+    fi
+    case $ACTION in
+        install) do_install ;;
+        uninstall) do_uninstall ;;
+    esac
+}
+
+# Last line on purpose: an incomplete download runs nothing.
+main "$@"

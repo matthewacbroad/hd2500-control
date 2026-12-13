@@ -1,0 +1,44 @@
+#!/usr/bin/python3
+import sys,json,os,re
+F=os.environ['FAKE_X']; s=json.load(open(F)); a=sys.argv[1:]
+open(F+'.log','a').write(' '.join(a)+'\n')
+def save(): json.dump(s,open(F,'w'))
+def fail(m): print(m); sys.exit(1)
+if a==['--listproviders']: print('Providers: number : 1\nProvider 0: id: 0x45 cap: 0xf crtcs: 3 outputs: 4 associated providers: 0 name:modesetting'); sys.exit()
+if a[0]=='--newmode':
+    if a[1] in s['new']: fail('X Error BadName')
+    s['new'][a[1]]=a[2:]; save(); sys.exit()
+if a[0]=='--addmode':
+    o=s['out'].get(a[1]); m=s['new'].get(a[2])
+    if not o or not m: fail('cannot find mode "%s"'%a[2])
+    if a[2] not in [x['n'] for x in o['modes']]:
+        s['id']+=1; o['modes'].append(dict(n=a[2],id=hex(s['id']),c=float(m[0]),w=int(m[1]),ht=int(m[4]),h=int(m[5]),vt=int(m[8])))
+    save(); sys.exit()
+if a[0]=='--verbose':
+    print('Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384')
+    for n,o in s['out'].items():
+        cur=next((m for m in o['modes'] if m['id']==o.get('cur')),None)
+        print(n,'connected' if o['con'] else 'disconnected',('primary ' if o.get('pri') else '')+('%dx%d+%d+%d (%s) %s '%(cur['w'],cur['h'],o['x'],o['y'],cur['id'],o['rot']) if cur else '')+'(normal left inverted right x axis y axis)')
+        if o.get('edid'):
+            print('\tEDID: '); [print('\t\t'+o['edid'][i:i+32]) for i in range(0,len(o['edid']),32)]
+        print('\tnon-desktop: 0 \n\t\trange: (0, 1)')
+        for m in o['modes']:
+            print('  %s (%s) %.3fMHz +HSync +VSync%s%s'%(m['n'],m['id'],m['c'],' *current' if m is cur else '',' +preferred' if m.get('p') else ''))
+            print('        h: width  %d start 1 end 2 total %d skew    0 clock %6.2fKHz'%(m['w'],m['ht'],m['c']*1000/m['ht']))
+            print('        v: height %d start 1 end 2 total %d           clock %6.2fHz'%(m['h'],m['vt'],m['c']*1e6/m['ht']/m['vt']))
+    sys.exit()
+o=None; i=0
+while i<len(a):
+    k=a[i]
+    if k=='--output': i+=1; o=s['out'][a[i]]; o['pri']=False if '--primary' in a else o.get('pri')
+    elif k=='--off': o['cur']=None
+    elif k=='--mode':
+        i+=1
+        if a[i] not in [m['id'] for m in o['modes']]: fail('cannot find mode '+a[i])
+        o['cur']=a[i]
+    elif k=='--pos': i+=1; o['x'],o['y']=map(int,a[i].split('x'))
+    elif k=='--rotate': i+=1; o['rot']=a[i]
+    elif k=='--primary': o['pri']=True
+    else: fail('bad option '+k)
+    i+=1
+save()

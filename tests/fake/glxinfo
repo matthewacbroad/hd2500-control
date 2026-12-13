@@ -1,0 +1,10 @@
+#!/bin/sh
+cat <<X
+name of display: :0
+    Accelerated: yes
+    Video memory: 1536MB
+OpenGL vendor string: Intel
+OpenGL renderer string: Mesa Intel(R) HD Graphics 2500 (IVB GT1)
+OpenGL core profile version string: 4.2 (Core Profile) Mesa 26.3.1
+OpenGL version string: 4.2 (Compatibility Profile) Mesa 26.3.1
+X

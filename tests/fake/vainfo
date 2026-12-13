@@ -1,0 +1,2 @@
+#!/bin/sh
+printf "vainfo: Driver version: Intel i965 driver for Intel(R) Ivybridge Desktop - 2.4.5\n VAProfileMPEG2Simple : VLD\n VAProfileH264High : VLD\n VAProfileVC1Main: VLD\n"

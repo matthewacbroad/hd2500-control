@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run by SDDM as root before the login screen appears.
+prev=$(cat /etc/hd2500-control/sddm-previous 2>/dev/null)
+if [ -n "$prev" ] && [ -x "${prev%% *}" ]; then
+    $prev
+fi
+# Never let a display problem stop the login screen.
+timeout 20 /usr/bin/hd2500-control --apply-saved 2>&1 | logger -t hd2500-control
+exit 0

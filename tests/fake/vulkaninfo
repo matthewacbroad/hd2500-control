@@ -1,0 +1,2 @@
+#!/bin/sh
+printf "\tdeviceName = Intel(R) HD Graphics 2500 (IVB GT1)\n\tapiVersion = 1.2\n"

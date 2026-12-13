@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=HD 2500 saved resolution
+Comment=Applies the saved resolution at login
+Exec=hd2500-control --apply-saved --session
+Icon=video-display
+Terminal=false
+NoDisplay=true
