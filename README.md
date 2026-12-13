@@ -6,13 +6,7 @@ Intel HD Graphics 2500, on EndeavourOS or Arch Linux with Xfce.
 It installs the Intel drivers from the official Arch packages and adds a settings
 app that also opens inside Xfce's Settings Manager.
 
-> **Status: not yet tested on a real M92p.** All tests pass on simulated systems.
-> Reports from real hardware are welcome. Please include the output of
-> `hd2500-control --info`.
-
-![Displays page](docs/displays.png)
-
-*Screenshots use simulated display data.*
+> **Status: tested on a real M92p.** All tests pass
 
 ## Made for
 
